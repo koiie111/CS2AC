@@ -158,9 +158,9 @@ namespace
 		return findings;
 	}
 
-	f64 ConfigLoadTimeout()
+	f64 ConfigLoadTimeout(std::uint64_t generation)
 	{
-		g_CS2AC.ReportConfigLoadTimeout();
+		g_CS2AC.ReportConfigLoadTimeout(generation);
 		return 0.0;
 	}
 
@@ -536,10 +536,7 @@ bool CS2ACPlugin::Activate(char *error, size_t maxlen, bool late)
 
 	loaded = true;
 	ResetRuntime();
-	configReloadPending = true;
-	configLoadFailed = false;
-	settings::ExecuteConfig();
-	StartTimer(ConfigLoadTimeout, 5.0, true, true);
+	StartConfigLoad();
 	if (late)
 	{
 		for (i32 i = 1; i <= MAXPLAYERS; ++i)
@@ -837,11 +834,17 @@ void CS2ACPlugin::ReloadConfig()
 		return;
 	}
 
+	Msg("[CS2AC] Reloading cs2ac.cfg. CS2AC will confirm when the file reaches its final marker.\n");
+	StartConfigLoad();
+}
+
+void CS2ACPlugin::StartConfigLoad()
+{
 	configReloadPending = true;
 	configLoadFailed = false;
-	Msg("[CS2AC] Reloading cs2ac.cfg. CS2AC will confirm when the file reaches its final marker.\n");
+	const auto generation = ++configLoadGeneration;
 	settings::ExecuteConfig();
-	StartTimer(ConfigLoadTimeout, 5.0, true, true);
+	StartTimer<std::uint64_t>(ConfigLoadTimeout, generation, 5.0, true, true);
 }
 
 void CS2ACPlugin::OnConfigLoaded()
@@ -957,9 +960,10 @@ void CS2ACPlugin::TestWebhook()
 	}
 }
 
-void CS2ACPlugin::ReportConfigLoadTimeout()
+void CS2ACPlugin::ReportConfigLoadTimeout(std::uint64_t generation)
 {
-	if (!configReloadPending)
+	// A successful load can be followed by a reload before its timer expires.
+	if (!configReloadPending || generation != configLoadGeneration)
 	{
 		return;
 	}
