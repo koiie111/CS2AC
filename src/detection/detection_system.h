@@ -1,5 +1,6 @@
 #pragma once
 
+#include "command_numbers.h"
 #include "detection_dependencies.h"
 #include "position_history.h"
 
@@ -153,6 +154,7 @@ namespace detection
 	struct ShotPlayerData
 	{
 		std::deque<ShotCommand> commands;
+		CommandNumbers commandNumbers;
 		std::deque<ShotRecord> shots;
 		std::uint32_t generation {1};
 	};
@@ -248,6 +250,7 @@ namespace detection
 	struct AimbotPlayerData
 	{
 		std::deque<AimCommand> commands;
+		CommandNumbers commandNumbers;
 		int pendingShot {-1};
 		int victimIndex {-1};
 		int lastCountedIncidentCommand {};
@@ -375,6 +378,7 @@ namespace detection
 	struct AntiAimPlayerData
 	{
 		std::deque<AntiAimCommand> commands;
+		CommandNumbers commandNumbers;
 		Clock::time_point scoreTime;
 		float score {};
 		float mismatchScore {};

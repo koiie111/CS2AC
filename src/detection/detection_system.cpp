@@ -104,6 +104,7 @@ namespace detection
 	void ShotCorrelator::AdvanceGeneration(ShotPlayerData &data)
 	{
 		data.commands.clear();
+		data.commandNumbers = {};
 		data.shots.clear();
 		if (++data.generation == 0)
 		{
@@ -147,8 +148,7 @@ namespace detection
 			{
 				continue;
 			}
-			if (std::any_of(data.commands.rbegin(), data.commands.rend(),
-							[&](const ShotCommand &stored) { return stored.commandNumber == command.cmdNum; }))
+			if (data.commandNumbers.Contains(data.commands, command.cmdNum))
 			{
 				continue;
 			}
@@ -164,6 +164,7 @@ namespace detection
 			}
 
 			data.commands.push_back({command.cmdNum, base.client_tick(), -1, baseAngles, attackAngles});
+			data.commandNumbers.Record(command.cmdNum);
 			while (data.commands.size() > shotCommandLimit)
 			{
 				data.commands.pop_front();

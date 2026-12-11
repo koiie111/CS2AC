@@ -17,6 +17,7 @@ if [[ "${CS2AC_SANITIZE:-0}" == 1 ]]; then
 fi
 
 "$compiler" "${flags[@]}" tests/detection_dependencies.cpp -o "$out/dependencies"
+"$compiler" "${flags[@]}" tests/command_numbers.cpp -o "$out/commands"
 "$compiler" "${flags[@]}" tests/position_history.cpp -o "$out/positions"
 "$compiler" "${flags[@]}" -DLINUX -D_LINUX -DPOSIX -DGNUC -DCOMPILER_GCC -DX64BITS -DPLATFORM_64BITS -DMETA_IS_SOURCE2 -DSOURCE_ENGINE=25 -DSE_CS2=25 \
   -I metamod-source/core -I metamod-source/third_party/khook/include \
@@ -27,6 +28,8 @@ fi
 
 "$out/dependencies"
 echo "Detection dependencies: all masks passed"
+"$out/commands"
+echo "Command numbers: deque parity passed"
 "$out/positions"
 echo "Position history: deque parity passed"
 "$out/timers"
