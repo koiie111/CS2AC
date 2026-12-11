@@ -103,6 +103,12 @@ jobs:
           unzip -q CS2AC-1.1.2-14197-source.zip -d source-check
           cd source-check/CS2AC-1.1.2-14197-source
           ./build-linux.sh build-linux-ci
+      - name: Run Linux regression tests
+        working-directory: source-check/CS2AC-1.1.2-14197-source
+        run: |
+          image="$(sed -n 's/^readonly IMAGE="\([^"]*\)"$/\1/p' build-linux.sh)"
+          docker run --rm --mount "type=bind,source=$PWD,target=/workspace,readonly" \
+            -w /workspace --entrypoint bash "$image" tests/run-linux.sh build-linux-ci
       - name: Package Linux x64
         run: cd source-check/CS2AC-1.1.2-14197-source/build-linux-ci/package && zip -qr ../../../../CS2AC-1.1.2-14197-linux-x64.zip game
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
