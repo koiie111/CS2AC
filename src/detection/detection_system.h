@@ -1,5 +1,8 @@
 #pragma once
 
+#include "detection_dependencies.h"
+#include "position_history.h"
+
 #include "common.h"
 #include "localization.h"
 #include "sdk/datatypes.h"
@@ -178,7 +181,7 @@ namespace detection
 		static void AdvanceGeneration(ShotPlayerData &data);
 
 		std::array<ShotPlayerData, MAXPLAYERS + 1> playerData;
-		std::deque<PositionFrame> positionFrames;
+		PositionHistory<PositionFrame, 128> positionFrames;
 		std::uint64_t nextShotId {1};
 	};
 
@@ -326,7 +329,7 @@ namespace detection
 		void OnClientDisconnect(MovementPlayer *player);
 
 	private:
-		void Evaluate(MovementPlayer *player, AimlockPlayerData &data, const AimlockSample &sample);
+		void Evaluate(MovementPlayer *player, AimlockPlayerData &data, const AimlockSample &sample, const PositionFrame &currentFrame);
 		void AddIncident(MovementPlayer *player, AimlockPlayerData &data, const AimlockLagHypothesis &hypothesis);
 
 		AnnounceCallback announce {};
@@ -550,6 +553,7 @@ namespace detection
 		IrregularBehaviorModule irregularBehavior;
 		InhumanAccuracyModule inhumanAccuracy;
 		NameChangerModule nameChanger;
+		DetectionDependencies dependencies;
 		std::uint64_t settingsMask {};
 		std::uint64_t settingsRevision {};
 		bool teammatesAreEnemies {};
