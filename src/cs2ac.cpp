@@ -391,8 +391,26 @@ bool CS2ACPlugin::Activate(char *error, size_t maxlen, bool late)
 
 	modules::Initialize(missing);
 	interfaces::Initialize(g_SMAPI, missing);
+	if (interfaces::pEngine)
+	{
+		constexpr int minimumEngineBuild = 2000950;
+		const int engineBuild = interfaces::pEngine->GetBuildVersion();
+		Msg("[CS2AC] Engine build version: %d.\n", engineBuild);
+		if (engineBuild < minimumEngineBuild)
+		{
+			const auto message =
+				tfm::format("CS2AC requires CS2 1.42.0.1 (server build %d) or later. This server reports %d.", minimumEngineBuild, engineBuild);
+			if (error && maxlen)
+			{
+				snprintf(error, maxlen, "%s", message.c_str());
+			}
+			Msg("[CS2AC] %s\n", message.c_str());
+			CleanupRuntime();
+			return false;
+		}
+	}
 	utils::Initialize(missing);
-	Msg("[CS2AC] Engine bindings: net_handle=%zu cvar_response=%d client_slot=%zu clients=%zu.\n", sizeof(INetworkMessageInternal),
+	Msg("[CS2AC] Engine bindings: net_handle=%zu cvar_response=%d client_slot=%zu clients=%zu.\n", sizeof(NetMessageInfo_t),
 		KHook::GetVtableIndex(&CServerSideClientBase::ProcessRespondCvarValue), offsetof(CServerSideClientBase, m_nClientSlot),
 		offsetof(CNetworkGameServerBase, m_Clients));
 
