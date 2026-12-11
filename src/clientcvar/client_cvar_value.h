@@ -31,7 +31,7 @@
 #include <khook.hpp>
 
 class IGameEventSystem;
-class INetworkMessageInternal;
+struct NetMessageInfo_t;
 class INetworkMessages;
 class IVEngineServer2;
 
@@ -65,7 +65,7 @@ private:
 	std::uint64_t m_queriesSent = 0, m_validatedReplies = 0;
 	IVEngineServer2 *m_pEngineServer = nullptr;
 	IGameEventSystem *m_pGameEventSystem = nullptr;
-	INetworkMessageInternal *m_pGetCvarValueMessage = nullptr;
+	NetMessageInfo_t *m_pGetCvarValueMessage = nullptr;
 
 private: // IClientCvarValue
 	bool QueryCvarValue(CPlayerSlot nSlot, const char *pszCvarName, CvarValueCallback callback) override;
