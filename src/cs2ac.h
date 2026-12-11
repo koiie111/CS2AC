@@ -81,7 +81,7 @@ public:
 	void CheckConfig() const;
 	void TestAnnouncement() const;
 	void TestWebhook();
-	void ReportConfigLoadTimeout();
+	void ReportConfigLoadTimeout(std::uint64_t generation);
 
 	bool IsLoaded() const
 	{
@@ -100,9 +100,11 @@ private:
 	};
 
 	bool Activate(char *error, size_t maxlen, bool late);
+	void StartConfigLoad();
 	void ResetRuntime();
 	void CleanupRuntime();
 	std::uint64_t fireBulletsSeen {};
+	std::uint64_t configLoadGeneration {};
 	bool loaded {};
 	bool activationPending {};
 	bool convarsRegistered {};

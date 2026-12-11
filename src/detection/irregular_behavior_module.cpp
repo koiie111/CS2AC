@@ -131,10 +131,15 @@ namespace detection
 		for (int index = 1; index <= MAXPLAYERS; ++index)
 		{
 			auto &data = playerData[index];
+			if (data.pending.empty() && data.evidence.empty())
+			{
+				continue;
+			}
 			auto *player = g_pCS2ACPlayerManager ? g_pCS2ACPlayerManager->ToPlayer(static_cast<u32>(index)) : nullptr;
 			if (!IsEligibleHuman(player))
 			{
-				data = {};
+				data.pending.clear();
+				data.evidence.clear();
 				continue;
 			}
 			while (!data.pending.empty() && static_cast<std::int64_t>(currentTick) - data.pending.front().fireTick >= 2)

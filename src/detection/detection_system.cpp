@@ -5,6 +5,7 @@
 #include "movement_analysis/player_context.h"
 #include "movement/movement.h"
 #include "sdk/entity/ccsplayerpawn.h"
+#include "sdk/serversideclient.h"
 #include "sdk/usercmd.h"
 #include "settings.h"
 
@@ -21,7 +22,6 @@ namespace
 {
 	constexpr size_t shotCommandLimit = 32;
 	constexpr size_t pendingShotLimit = 8;
-	constexpr size_t positionHistoryLimit = 128;
 	constexpr int shotMatchTicks = 1;
 	constexpr int shotLifetimeTicks = 2;
 	bool cachedTeammatesAreEnemies {};
@@ -57,7 +57,12 @@ namespace detection
 
 	bool IsEligibleHuman(MovementPlayer *player)
 	{
-		return player && player->index >= 1 && player->index <= MAXPLAYERS && player->GetController() && !player->IsFakeClient() && !player->IsCSTV();
+		if (!player || player->index < 1 || player->index > MAXPLAYERS || !player->GetController())
+		{
+			return false;
+		}
+		auto *client = player->GetClient();
+		return !client || (!client->IsFakeClient() && !client->IsHLTV());
 	}
 
 	bool AreOpponents(int firstTeam, int secondTeam)
@@ -99,6 +104,7 @@ namespace detection
 	void ShotCorrelator::AdvanceGeneration(ShotPlayerData &data)
 	{
 		data.commands.clear();
+		data.commandNumbers = {};
 		data.shots.clear();
 		if (++data.generation == 0)
 		{
@@ -112,7 +118,7 @@ namespace detection
 		{
 			AdvanceGeneration(data);
 		}
-		positionFrames.clear();
+		positionFrames.Clear();
 		nextShotId = 1;
 	}
 
@@ -121,10 +127,7 @@ namespace detection
 		if (player && player->index >= 1 && player->index <= MAXPLAYERS)
 		{
 			AdvanceGeneration(playerData[player->index]);
-			for (auto &frame : positionFrames)
-			{
-				frame.players[player->index] = {};
-			}
+			positionFrames.InvalidatePlayer(player->index);
 		}
 	}
 
@@ -145,8 +148,7 @@ namespace detection
 			{
 				continue;
 			}
-			if (std::any_of(data.commands.rbegin(), data.commands.rend(),
-							[&](const ShotCommand &stored) { return stored.commandNumber == command.cmdNum; }))
+			if (data.commandNumbers.Contains(data.commands, command.cmdNum))
 			{
 				continue;
 			}
@@ -162,6 +164,7 @@ namespace detection
 			}
 
 			data.commands.push_back({command.cmdNum, base.client_tick(), -1, baseAngles, attackAngles});
+			data.commandNumbers.Record(command.cmdNum);
 			while (data.commands.size() > shotCommandLimit)
 			{
 				data.commands.pop_front();
@@ -200,8 +203,7 @@ namespace detection
 
 	void ShotCorrelator::CaptureFrame(int currentTick)
 	{
-		PositionFrame frame;
-		frame.serverTick = currentTick;
+		auto &frame = positionFrames.BeginFrame(currentTick);
 		for (int index = 1; index <= MAXPLAYERS; ++index)
 		{
 			auto *player = g_pCS2ACPlayerManager ? g_pCS2ACPlayerManager->ToPlayer(static_cast<u32>(index)) : nullptr;
@@ -221,19 +223,6 @@ namespace detection
 				continue;
 			}
 			frame.players[index] = {origin, eye, pawn->GetTeam(), true, pawn->IsAlive(), player->JustTeleported(5.0f)};
-		}
-
-		if (!positionFrames.empty() && positionFrames.back().serverTick == currentTick)
-		{
-			positionFrames.back() = frame;
-		}
-		else
-		{
-			positionFrames.push_back(frame);
-			while (positionFrames.size() > positionHistoryLimit)
-			{
-				positionFrames.pop_front();
-			}
 		}
 	}
 
@@ -475,18 +464,7 @@ namespace detection
 
 	const PositionFrame *ShotCorrelator::FindFrame(int serverTick) const
 	{
-		for (auto frame = positionFrames.rbegin(); frame != positionFrames.rend(); ++frame)
-		{
-			if (frame->serverTick == serverTick)
-			{
-				return &*frame;
-			}
-			if (frame->serverTick < serverTick)
-			{
-				break;
-			}
-		}
-		return nullptr;
+		return positionFrames.FindFrame(serverTick);
 	}
 
 	const TrackedPosition *ShotCorrelator::FindPosition(int serverTick, int playerIndex) const
@@ -524,6 +502,7 @@ namespace detection
 		inhumanAccuracy.Load(announce, &shots);
 		nameChanger.Load(announce);
 		settingsMask = settings::GetDetectionMask();
+		dependencies = GetDetectionDependencies(settingsMask);
 		settingsRevision = settings::GetRevision();
 		teammatesAreEnemies = TeammatesAreEnemies();
 		cachedTeammatesAreEnemies = teammatesAreEnemies;
@@ -543,6 +522,7 @@ namespace detection
 		networkSafety.Reset();
 		shots.Reset();
 		settingsMask = 0;
+		dependencies = {};
 		settingsRevision = 0;
 		teammatesAreEnemies = false;
 		cachedTeammatesAreEnemies = false;
@@ -572,6 +552,7 @@ namespace detection
 		{
 			Reset();
 			settingsMask = currentMask;
+			dependencies = GetDetectionDependencies(settingsMask);
 			settingsRevision = currentRevision;
 			teammatesAreEnemies = currentTeammatesAreEnemies;
 			cachedTeammatesAreEnemies = currentTeammatesAreEnemies;
@@ -585,8 +566,11 @@ namespace detection
 		{
 			return;
 		}
-		shots.OnProcessUsercmds(player, commands, numCommands);
-		if (settings::IsDetectionEnabled(DetectionType::Doubletap) || settings::IsDetectionEnabled(DetectionType::AntiAim))
+		if (dependencies.shots)
+		{
+			shots.OnProcessUsercmds(player, commands, numCommands);
+		}
+		if (dependencies.network)
 		{
 			networkSafety.OnProcessUsercmds(player, commands, numCommands);
 		}
@@ -607,7 +591,10 @@ namespace detection
 		{
 			return;
 		}
-		shots.OnSetupMove(player, command, currentTick);
+		if (dependencies.shots)
+		{
+			shots.OnSetupMove(player, command, currentTick);
+		}
 		if (settings::IsDetectionEnabled(DetectionType::Aimbot))
 		{
 			aimbot.OnSetupMove(player, command, currentTick);
@@ -629,8 +616,11 @@ namespace detection
 		{
 			return;
 		}
-		shots.CaptureFrame(currentTick);
-		if (settings::IsDetectionEnabled(DetectionType::Doubletap) || settings::IsDetectionEnabled(DetectionType::AntiAim))
+		if (dependencies.positions)
+		{
+			shots.CaptureFrame(currentTick);
+		}
+		if (dependencies.network)
 		{
 			networkSafety.OnGameFrame();
 		}
@@ -662,7 +652,10 @@ namespace detection
 		{
 			dllInjection.OnGameFrame();
 		}
-		shots.Prune(currentTick);
+		if (dependencies.shots)
+		{
+			shots.Prune(currentTick);
+		}
 	}
 
 	void DetectionSystem::OnGameEvent(IGameEvent *event, MovementPlayer *player, int currentTick)
@@ -683,6 +676,10 @@ namespace detection
 			{
 				doubletap.OnWeaponFire(event, player, currentTick);
 			}
+			if (!dependencies.shots)
+			{
+				return;
+			}
 			if (ShotRecord *shot = shots.OnWeaponFire(event, player, currentTick))
 			{
 				if (settings::IsDetectionEnabled(DetectionType::AntiAim))
@@ -695,7 +692,7 @@ namespace detection
 				}
 			}
 		}
-		else if (CS2AC_STREQ(event->GetName(), "player_hurt"))
+		else if (dependencies.shots && CS2AC_STREQ(event->GetName(), "player_hurt"))
 		{
 			if (ShotRecord *shot = shots.OnPlayerHurt(event, player, currentTick))
 			{
@@ -707,7 +704,7 @@ namespace detection
 				}
 			}
 		}
-		else if (CS2AC_STREQ(event->GetName(), "player_death"))
+		else if (dependencies.shots && CS2AC_STREQ(event->GetName(), "player_death"))
 		{
 			if (ShotRecord *shot = shots.OnPlayerDeath(event, player, currentTick))
 			{

@@ -11,7 +11,6 @@ public:
 	{
 		timeSpentInServer = 0.0;
 		preOutWishVel.Init();
-		mightBeModernPerf = false;
 	}
 
 	static void ActiveCheck();
@@ -30,5 +29,4 @@ private:
 	static f64 lastActiveCheckTime;
 	f64 timeSpentInServer {};
 	Vector preOutWishVel;
-	bool mightBeModernPerf {};
 };

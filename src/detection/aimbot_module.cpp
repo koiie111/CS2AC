@@ -92,8 +92,7 @@ namespace detection
 			{
 				continue;
 			}
-			if (std::any_of(data.commands.rbegin(), data.commands.rend(),
-							[&](const AimCommand &stored) { return stored.commandNumber == command.cmdNum; }))
+			if (data.commandNumbers.Contains(data.commands, command.cmdNum))
 			{
 				continue;
 			}
@@ -116,6 +115,7 @@ namespace detection
 			}
 
 			data.commands.push_back({command.cmdNum, base.client_tick(), -1, angles});
+			data.commandNumbers.Record(command.cmdNum);
 			while (data.commands.size() > commandHistorySize)
 			{
 				data.commands.pop_front();

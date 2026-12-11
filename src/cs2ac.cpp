@@ -158,9 +158,9 @@ namespace
 		return findings;
 	}
 
-	f64 ConfigLoadTimeout()
+	f64 ConfigLoadTimeout(std::uint64_t generation)
 	{
-		g_CS2AC.ReportConfigLoadTimeout();
+		g_CS2AC.ReportConfigLoadTimeout(generation);
 		return 0.0;
 	}
 
@@ -391,8 +391,26 @@ bool CS2ACPlugin::Activate(char *error, size_t maxlen, bool late)
 
 	modules::Initialize(missing);
 	interfaces::Initialize(g_SMAPI, missing);
+	if (interfaces::pEngine)
+	{
+		constexpr int minimumEngineBuild = 2000950;
+		const int engineBuild = interfaces::pEngine->GetBuildVersion();
+		Msg("[CS2AC] Engine build version: %d.\n", engineBuild);
+		if (engineBuild < minimumEngineBuild)
+		{
+			const auto message =
+				tfm::format("CS2AC requires CS2 1.42.0.1 (server build %d) or later. This server reports %d.", minimumEngineBuild, engineBuild);
+			if (error && maxlen)
+			{
+				snprintf(error, maxlen, "%s", message.c_str());
+			}
+			Msg("[CS2AC] %s\n", message.c_str());
+			CleanupRuntime();
+			return false;
+		}
+	}
 	utils::Initialize(missing);
-	Msg("[CS2AC] Engine bindings: net_handle=%zu cvar_response=%d client_slot=%zu clients=%zu.\n", sizeof(INetworkMessageInternal),
+	Msg("[CS2AC] Engine bindings: net_handle=%zu cvar_response=%d client_slot=%zu clients=%zu.\n", sizeof(NetMessageInfo_t),
 		KHook::GetVtableIndex(&CServerSideClientBase::ProcessRespondCvarValue), offsetof(CServerSideClientBase, m_nClientSlot),
 		offsetof(CNetworkGameServerBase, m_Clients));
 
@@ -536,10 +554,7 @@ bool CS2ACPlugin::Activate(char *error, size_t maxlen, bool late)
 
 	loaded = true;
 	ResetRuntime();
-	configReloadPending = true;
-	configLoadFailed = false;
-	settings::ExecuteConfig();
-	StartTimer(ConfigLoadTimeout, 5.0, true, true);
+	StartConfigLoad();
 	if (late)
 	{
 		for (i32 i = 1; i <= MAXPLAYERS; ++i)
@@ -837,11 +852,17 @@ void CS2ACPlugin::ReloadConfig()
 		return;
 	}
 
+	Msg("[CS2AC] Reloading cs2ac.cfg. CS2AC will confirm when the file reaches its final marker.\n");
+	StartConfigLoad();
+}
+
+void CS2ACPlugin::StartConfigLoad()
+{
 	configReloadPending = true;
 	configLoadFailed = false;
-	Msg("[CS2AC] Reloading cs2ac.cfg. CS2AC will confirm when the file reaches its final marker.\n");
+	const auto generation = ++configLoadGeneration;
 	settings::ExecuteConfig();
-	StartTimer(ConfigLoadTimeout, 5.0, true, true);
+	StartTimer<std::uint64_t>(ConfigLoadTimeout, generation, 5.0, true, true);
 }
 
 void CS2ACPlugin::OnConfigLoaded()
@@ -957,9 +978,10 @@ void CS2ACPlugin::TestWebhook()
 	}
 }
 
-void CS2ACPlugin::ReportConfigLoadTimeout()
+void CS2ACPlugin::ReportConfigLoadTimeout(std::uint64_t generation)
 {
-	if (!configReloadPending)
+	// A successful load can be followed by a reload before its timer expires.
+	if (!configReloadPending || generation != configLoadGeneration)
 	{
 		return;
 	}

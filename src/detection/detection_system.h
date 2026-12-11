@@ -1,5 +1,9 @@
 #pragma once
 
+#include "command_numbers.h"
+#include "detection_dependencies.h"
+#include "position_history.h"
+
 #include "common.h"
 #include "localization.h"
 #include "sdk/datatypes.h"
@@ -150,6 +154,7 @@ namespace detection
 	struct ShotPlayerData
 	{
 		std::deque<ShotCommand> commands;
+		CommandNumbers commandNumbers;
 		std::deque<ShotRecord> shots;
 		std::uint32_t generation {1};
 	};
@@ -178,7 +183,7 @@ namespace detection
 		static void AdvanceGeneration(ShotPlayerData &data);
 
 		std::array<ShotPlayerData, MAXPLAYERS + 1> playerData;
-		std::deque<PositionFrame> positionFrames;
+		PositionHistory<PositionFrame, 128> positionFrames;
 		std::uint64_t nextShotId {1};
 	};
 
@@ -245,6 +250,7 @@ namespace detection
 	struct AimbotPlayerData
 	{
 		std::deque<AimCommand> commands;
+		CommandNumbers commandNumbers;
 		int pendingShot {-1};
 		int victimIndex {-1};
 		int lastCountedIncidentCommand {};
@@ -326,7 +332,7 @@ namespace detection
 		void OnClientDisconnect(MovementPlayer *player);
 
 	private:
-		void Evaluate(MovementPlayer *player, AimlockPlayerData &data, const AimlockSample &sample);
+		void Evaluate(MovementPlayer *player, AimlockPlayerData &data, const AimlockSample &sample, const PositionFrame &currentFrame);
 		void AddIncident(MovementPlayer *player, AimlockPlayerData &data, const AimlockLagHypothesis &hypothesis);
 
 		AnnounceCallback announce {};
@@ -372,6 +378,7 @@ namespace detection
 	struct AntiAimPlayerData
 	{
 		std::deque<AntiAimCommand> commands;
+		CommandNumbers commandNumbers;
 		Clock::time_point scoreTime;
 		float score {};
 		float mismatchScore {};
@@ -550,6 +557,7 @@ namespace detection
 		IrregularBehaviorModule irregularBehavior;
 		InhumanAccuracyModule inhumanAccuracy;
 		NameChangerModule nameChanger;
+		DetectionDependencies dependencies;
 		std::uint64_t settingsMask {};
 		std::uint64_t settingsRevision {};
 		bool teammatesAreEnemies {};

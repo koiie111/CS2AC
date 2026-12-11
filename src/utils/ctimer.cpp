@@ -12,15 +12,22 @@ static void ClearTimerList(std::vector<std::shared_ptr<CTimerBase>> &timers)
 	timers.clear();
 }
 
-static void ProcessTimerList(std::vector<std::shared_ptr<CTimerBase>> &timers)
+using TimerList = std::vector<std::shared_ptr<CTimerBase>>;
+
+static void ProcessTimerList(TimerList &timers, TimerList &snapshot)
 {
-	if (!g_pCS2ACUtils || !g_pCS2ACUtils->GetGlobals())
+	if (timers.empty() || !g_pCS2ACUtils)
+	{
+		return;
+	}
+	const auto *globals = g_pCS2ACUtils->GetGlobals();
+	if (!globals)
 	{
 		return;
 	}
 	// A callback may cancel timers or append another one. Keep the current
 	// invocation alive and visit only the timers present at the start.
-	const auto snapshot = timers;
+	snapshot.assign(timers.begin(), timers.end());
 	for (auto it = snapshot.rbegin(); it != snapshot.rend(); ++it)
 	{
 		const auto &timer = *it;
@@ -28,7 +35,6 @@ static void ProcessTimerList(std::vector<std::shared_ptr<CTimerBase>> &timers)
 		{
 			continue;
 		}
-		const auto *globals = g_pCS2ACUtils->GetGlobals();
 		const f64 now = timer->useRealTime ? globals->realtime : globals->curtime;
 		if (timer->lastExecute == -1)
 		{
@@ -48,13 +54,32 @@ static void ProcessTimerList(std::vector<std::shared_ptr<CTimerBase>> &timers)
 			timer->active = false;
 			timers.erase(std::remove(timers.begin(), timers.end(), timer), timers.end());
 		}
+		// A callback can change the active server. Reacquire globals before
+		// reading its clocks again.
+		globals = g_pCS2ACUtils ? g_pCS2ACUtils->GetGlobals() : nullptr;
+		if (!globals)
+		{
+			break;
+		}
 	}
+	snapshot.clear();
 }
 
 void ProcessTimers()
 {
-	ProcessTimerList(g_PersistentTimers);
-	ProcessTimerList(g_NonPersistentTimers);
+	static TimerList snapshot;
+	static bool processing = false;
+	if (processing)
+	{
+		TimerList nestedSnapshot;
+		ProcessTimerList(g_PersistentTimers, nestedSnapshot);
+		ProcessTimerList(g_NonPersistentTimers, nestedSnapshot);
+		return;
+	}
+	processing = true;
+	ProcessTimerList(g_PersistentTimers, snapshot);
+	ProcessTimerList(g_NonPersistentTimers, snapshot);
+	processing = false;
 }
 
 void RemoveNonPersistentTimers()
