@@ -1,17 +1,14 @@
 #include "movement_events.h"
 
+#include "sdk/serversideclient.h"
+
 #include "movement_analysis/detection/movement_detection.h"
-#include "movement_analysis/settings/movement_settings.h"
 
 f64 MovementEventService::lastActiveCheckTime {};
 
 void MovementEventService::OnJumpModern()
 {
 	preOutWishVel = player->currentMoveData->m_outWishVel;
-	CCSPlayerModernJump &modernJump = player->GetMoveServices()->m_ModernJump();
-	f32 lastUsableJumpPress = modernJump.m_nLastUsableJumpPressTick() + modernJump.m_flLastUsableJumpPressFrac();
-	f32 modernLandTime = modernJump.m_nLastLandedTick() + modernJump.m_flLastLandedFrac();
-	mightBeModernPerf = lastUsableJumpPress < modernLandTime;
 }
 
 void MovementEventService::OnJumpModernPost()
@@ -52,7 +49,8 @@ void MovementEventService::ActiveCheck()
 	for (u32 i = 1; i <= MAXPLAYERS; ++i)
 	{
 		auto *current = g_pCS2ACPlayerManager->ToPlayer(i);
-		if (current && current->IsInGame() && !current->IsFakeClient() && !current->IsCSTV())
+		auto *client = current ? current->GetClient() : nullptr;
+		if (client && client->IsActive() && !client->IsFakeClient() && !client->IsHLTV())
 		{
 			current->movementEvents->timeSpentInServer += duration;
 		}

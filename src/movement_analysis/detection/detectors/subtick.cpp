@@ -24,7 +24,7 @@ static_global bool VerifyCommand(const PlayerCommand &cmd)
 	u64 expectedButtons = cmd.base().buttons_pb().buttonstate2() | cmd.base().buttons_pb().buttonstate3();
 	// We only care about certain movement buttons.
 	expectedButtons &= (IN_FORWARD | IN_BACK | IN_MOVELEFT | IN_MOVERIGHT | IN_JUMP | IN_DUCK);
-	for (i32 i = 0; i < cmd.base().subtick_moves_size(); i++)
+	for (i32 i = 0; expectedButtons && i < cmd.base().subtick_moves_size(); i++)
 	{
 		if (cmd.base().subtick_moves(i).has_button())
 		{
@@ -74,6 +74,10 @@ static_global bool HasExcessiveSubtickMovesWithAngles(const PlayerCommand &cmd)
 		{
 			buttonTimes.emplace_back(step.button(), step.when());
 		}
+	}
+	if (buttonTimes.empty())
+	{
+		return false;
 	}
 	std::sort(buttonTimes.begin(), buttonTimes.end());
 	buttonTimes.erase(std::unique(buttonTimes.begin(), buttonTimes.end()), buttonTimes.end());
@@ -147,14 +151,14 @@ void MovementDetectionService::CheckSubtickAbuse(PlayerCommand *cmd)
 	{
 		this->suspiciousSubtickMoveTimes.push_back(g_pCS2ACUtils->GetServerGlobals()->curtime);
 	}
-	// Check for possible desubticked commands
-	if (cmd->base().subtick_moves_size() > 0)
+	if ((settings::IsDetectionEnabled(DetectionType::Desubticking) || cs2ac_subtick_debug.GetBool()) && cmd->base().subtick_moves_size() > 0)
 	{
-		this->numCommandsWithSubtickInputs.push_back(g_pCS2ACUtils->GetServerGlobals()->curtime);
-	}
-	if (PossibleDesubtickedCommand(*cmd))
-	{
-		this->zeroWhenCommandTimes.push_back(g_pCS2ACUtils->GetServerGlobals()->curtime);
+		const auto time = g_pCS2ACUtils->GetServerGlobals()->curtime;
+		this->numCommandsWithSubtickInputs.push_back(time);
+		if (PossibleDesubtickedCommand(*cmd))
+		{
+			this->zeroWhenCommandTimes.push_back(time);
+		}
 	}
 }
 

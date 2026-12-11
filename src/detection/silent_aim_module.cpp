@@ -84,12 +84,12 @@ namespace detection
 		}
 		for (int index = 1; index <= MAXPLAYERS; ++index)
 		{
-			auto *player = g_pCS2ACPlayerManager ? g_pCS2ACPlayerManager->ToPlayer(static_cast<u32>(index)) : nullptr;
 			for (auto &shot : shots->GetShots(index))
 			{
 				const std::int64_t age = static_cast<std::int64_t>(currentTick) - shot.fireTick;
 				if (!shot.silentConsumed && age >= 2)
 				{
+					auto *player = g_pCS2ACPlayerManager ? g_pCS2ACPlayerManager->ToPlayer(static_cast<u32>(index)) : nullptr;
 					Finalize(player, shot);
 				}
 			}
