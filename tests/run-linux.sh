@@ -18,6 +18,7 @@ fi
 
 "$compiler" "${flags[@]}" tests/detection_dependencies.cpp -o "$out/dependencies"
 "$compiler" "${flags[@]}" tests/command_numbers.cpp -o "$out/commands"
+"$compiler" "${flags[@]}" tests/module_file_linux.cpp -o "$out/module-file"
 "$compiler" "${flags[@]}" tests/position_history.cpp -o "$out/positions"
 "$compiler" "${flags[@]}" -DLINUX -D_LINUX -DPOSIX -DGNUC -DCOMPILER_GCC -DX64BITS -DPLATFORM_64BITS -DMETA_IS_SOURCE2 -DSOURCE_ENGINE=25 -DSE_CS2=25 \
   -I metamod-source/core -I metamod-source/third_party/khook/include \
@@ -26,6 +27,8 @@ fi
   -I "$protobuf" -I hl2sdk-cs2/thirdparty/protobuf-3.21.8/src \
   -Wno-invalid-offsetof -Wno-register tests/timer_lifecycle.cpp -o "$out/timers"
 
+"$out/module-file"
+echo "Linux module file identity: checks passed"
 "$out/dependencies"
 echo "Detection dependencies: all masks passed"
 "$out/commands"

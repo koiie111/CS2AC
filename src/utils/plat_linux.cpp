@@ -13,7 +13,7 @@
 #include <sys/types.h>
 #include <sys/stat.h>
 #include <fcntl.h>
-#include <sys/sysmacros.h>
+#include "module_file_linux.h"
 
 #include "tier0/memdbgon.h"
 
@@ -88,42 +88,6 @@ int GetModuleInformation(HINSTANCE hModule, void **base, size_t *length, std::ve
 	return 0;
 }
 
-static bool ModuleFileMatchesMapping(const void *address, const struct stat &fileInfo)
-{
-	FILE *maps = fopen("/proc/self/maps", "r");
-	if (!maps)
-	{
-		return false;
-	}
-
-	const uintptr_t target = reinterpret_cast<uintptr_t>(address);
-	char line[1024];
-	while (fgets(line, sizeof(line), maps))
-	{
-		unsigned long start = 0;
-		unsigned long end = 0;
-		unsigned long offset = 0;
-		unsigned int deviceMajor = 0;
-		unsigned int deviceMinor = 0;
-		unsigned long inode = 0;
-		char permissions[5] {};
-		if (sscanf(line, "%lx-%lx %4s %lx %x:%x %lu", &start, &end, permissions, &offset, &deviceMajor, &deviceMinor, &inode) != 7)
-		{
-			continue;
-		}
-		if (target >= start && target < end)
-		{
-			fclose(maps);
-			return permissions[2] == 'x' && inode == static_cast<unsigned long>(fileInfo.st_ino)
-				   && deviceMajor == static_cast<unsigned int>(major(fileInfo.st_dev))
-				   && deviceMinor == static_cast<unsigned int>(minor(fileInfo.st_dev));
-		}
-	}
-
-	fclose(maps);
-	return false;
-}
-
 void *CModule::FindOriginalSignature(const byte *pData, size_t iSigLength, int &error)
 {
 	error = SIG_NOT_FOUND;
@@ -145,7 +109,7 @@ void *CModule::FindOriginalSignature(const byte *pData, size_t iSigLength, int &
 	}
 
 	struct stat fileInfo {};
-	if (fstat(fd, &fileInfo) != 0 || fileInfo.st_size <= 0 || !ModuleFileMatchesMapping(m_base, fileInfo))
+	if (fstat(fd, &fileInfo) != 0 || fileInfo.st_size <= 0)
 	{
 		close(fd);
 		return nullptr;
@@ -156,6 +120,12 @@ void *CModule::FindOriginalSignature(const byte *pData, size_t iSigLength, int &
 	if (mapping == MAP_FAILED)
 	{
 		close(fd);
+		return nullptr;
+	}
+
+	if (!ModuleFileMatchesMapping(m_base, mapping))
+	{
+		munmap(mapping, fileSize);
 		return nullptr;
 	}
 
