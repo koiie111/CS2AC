@@ -3,6 +3,7 @@
 #include "convar.h"
 #include "clientcvar/iclientcvarvalue.h"
 #include "movement_analysis/detection/movement_detection.h"
+#include "sdk/serversideclient.h"
 #include "settings.h"
 #include "utils/ctimer.h"
 #include "tier0/random.h"
@@ -360,10 +361,12 @@ static_function void CheckUserInfoCvars(CS2ACPlayer *player)
 	}
 }
 
-static_function f64 CheckClientCvars(CPlayerUserId userID)
+static_function f64 CheckClientCvars(CPlayerSlot slot, CPlayerUserId userID, std::uint64_t connectionGeneration)
 {
-	CS2ACPlayer *player = g_pCS2ACPlayerManager->ToPlayer(userID);
-	if (!player || !player->IsInGame())
+	CS2ACPlayer *player = g_pCS2ACPlayerManager->ToPlayer(slot);
+	auto *client = player ? player->GetClient() : nullptr;
+	if (!client || !client->IsActive() || client->GetUserID() != userID
+		|| player->movementDetection->cvarConnectionGeneration != connectionGeneration)
 	{
 		return 0.0f;
 	}
@@ -397,11 +400,12 @@ static_function f64 CheckClientCvars(CPlayerUserId userID)
 
 void MovementDetectionService::InitCvarMonitor()
 {
-	if (cvarMonitorStarted || this->player->IsFakeClient() || this->player->IsCSTV())
+	auto *client = player->GetClient();
+	if (cvarMonitorStarted || !client || client->IsFakeClient() || client->IsHLTV())
 	{
 		return;
 	}
 	cvarMonitorStarted = true;
-	StartTimer<CPlayerUserId>(CheckClientCvars, this->player->GetClient()->GetUserID(),
-							  RandomFloat(INTEGRITY_CHECK_MIN_INTERVAL, INTEGRITY_CHECK_MAX_INTERVAL), true, true);
+	StartTimer<CPlayerSlot, CPlayerUserId, std::uint64_t>(CheckClientCvars, player->GetPlayerSlot(), client->GetUserID(), cvarConnectionGeneration,
+														  RandomFloat(INTEGRITY_CHECK_MIN_INTERVAL, INTEGRITY_CHECK_MAX_INTERVAL), true, true);
 }

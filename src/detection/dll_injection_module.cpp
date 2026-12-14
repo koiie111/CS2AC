@@ -2,6 +2,7 @@
 
 #include "igameevents.h"
 #include "movement_analysis/player_context.h"
+#include "sdk/serversideclient.h"
 #include "utils/interfaces.h"
 #include "utils/utils.h"
 
@@ -175,35 +176,28 @@ namespace detection
 		bool scannedPlayerThisFrame = false;
 		for (u32 index = 1; index <= MAXPLAYERS; ++index)
 		{
-			auto *player = g_pCS2ACPlayerManager->ToPlayer(index);
-			if (!player || !player->IsConnected() || !player->IsInGame() || player->IsFakeClient() || player->IsCSTV())
+			// Player index is one-based. Keep initializing new scans even after
+			// a different player has already been scanned this frame.
+			const auto slot = CPlayerSlot(static_cast<int>(index) - 1);
+			auto &nextScan = nextScans[slot.Get()];
+			if (nextScan != Clock::time_point {} && (now < nextScan || scannedPlayerThisFrame))
+			{
+				continue;
+			}
+			auto *player = g_pCS2ACPlayerManager->ToPlayer(slot);
+			auto *client = player ? player->GetClient() : nullptr;
+			if (!client || !client->IsConnected() || !client->IsActive() || client->IsFakeClient() || client->IsHLTV())
 			{
 				continue;
 			}
 
-			const int slot = player->GetPlayerSlot().Get();
-			if (slot < 0 || slot >= MAXPLAYERS)
-			{
-				continue;
-			}
-
-			auto &nextScan = nextScans[slot];
 			if (nextScan == Clock::time_point {})
 			{
 				nextScan = now + initialScanDelay;
 				DLL_INJECTION_DEBUG("%s will receive the first subscription scan in 10 seconds.\n", player->GetName());
 				continue;
 			}
-			if (now < nextScan)
-			{
-				continue;
-			}
-			if (scannedPlayerThisFrame)
-			{
-				continue;
-			}
-
-			auto *listener = g_pCS2ACUtils->GetLegacyGameEventListener(player->GetPlayerSlot());
+			auto *listener = g_pCS2ACUtils->GetLegacyGameEventListener(slot);
 			if (!listener)
 			{
 				nextScan = now + initialScanDelay;

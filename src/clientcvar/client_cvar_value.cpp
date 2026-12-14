@@ -159,7 +159,7 @@ bool ClientCvarValue::Load(IVEngineServer2 *pEngineServer, INetworkMessages *pNe
 		return false;
 	}
 
-	INetworkMessageInternal *pGetCvarValueMessage = pNetworkMessages->FindNetworkMessagePartial("CSVCMsg_GetCvarValue");
+	NetMessageInfo_t *pGetCvarValueMessage = pNetworkMessages->FindNetworkMessagePartial("CSVCMsg_GetCvarValue");
 	void *pCServerSideClientVTable = DynLibUtils::CModule(pEngineServer).GetVirtualTableByName("CServerSideClient");
 	void *handler = reinterpret_cast<void **>(pCServerSideClientVTable)[g_pGameConfig->GetOffset("ProcessRespondCvarValue")];
 	m_responseHook = std::make_unique<KHook::Function<bool, void *, const CNetMessagePB<CCLCMsg_RespondCvarValue> &>>(

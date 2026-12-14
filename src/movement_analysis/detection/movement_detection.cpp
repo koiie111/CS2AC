@@ -48,6 +48,7 @@ void MovementDetectionService::Reset()
 {
 	currentMaxFps = 0.0f;
 	cvarMonitorStarted = false;
+	++cvarConnectionGeneration;
 	cvarQueryIndex = 0;
 	cvarCycleInterval = 0.0;
 	nullsFramerateBuffer.reserve(maxNullInputEvents);

@@ -36,7 +36,7 @@ namespace
 		return std::find(std::begin(weapons), std::end(weapons), weapon) != std::end(weapons);
 	}
 
-	float AimError(const Vector &eye, const QAngle &angles, const Vector &target)
+	float AimError(const Vector &eye, const Vector &aimForward, const Vector &target)
 	{
 		Vector direction = target - eye;
 		if (!detection::IsFinite(direction) || direction.LengthSqr() < EPSILON)
@@ -44,17 +44,17 @@ namespace
 			return 180.0f;
 		}
 		direction.NormalizeInPlace();
-		const float dot = std::clamp(DotProduct(detection::AimForward(angles), direction), -1.0f, 1.0f);
+		const float dot = std::clamp(DotProduct(aimForward, direction), -1.0f, 1.0f);
 		return static_cast<float>(std::acos(dot) * (180.0 / M_PI));
 	}
 
-	float NearestBodyAimError(const Vector &eye, const QAngle &angles, const Vector &feet)
+	float NearestBodyAimError(const Vector &eye, const Vector &aimForward, const Vector &feet)
 	{
 		static constexpr float bodyHeights[] = {8.0f, 46.0f, 64.0f};
 		float best = 180.0f;
 		for (float height : bodyHeights)
 		{
-			best = (std::min)(best, AimError(eye, angles, feet + Vector(0.0f, 0.0f, height)));
+			best = (std::min)(best, AimError(eye, aimForward, feet + Vector(0.0f, 0.0f, height)));
 		}
 		return best;
 	}
@@ -93,14 +93,20 @@ namespace detection
 		}
 		for (int index = 1; index <= MAXPLAYERS; ++index)
 		{
+			auto &playerShots = shots->GetShots(index);
+			auto &data = playerData[index];
+			if (playerShots.empty() && data.evidence.empty())
+			{
+				continue;
+			}
 			auto *player = g_pCS2ACPlayerManager ? g_pCS2ACPlayerManager->ToPlayer(static_cast<u32>(index)) : nullptr;
 			if (!IsEligibleHuman(player))
 			{
-				playerData[index] = {};
+				data.evidence.clear();
 				continue;
 			}
 
-			for (auto &shot : shots->GetShots(index))
+			for (auto &shot : playerShots)
 			{
 				const std::int64_t age = static_cast<std::int64_t>(currentTick) - shot.fireTick;
 				if (!shot.accuracyConsumed && age >= 2)
@@ -109,7 +115,10 @@ namespace detection
 					Finalize(player, shot);
 				}
 			}
-			Prune(playerData[index], ToSecond(Clock::now()));
+			if (!data.evidence.empty())
+			{
+				Prune(data, ToSecond(Clock::now()));
+			}
 		}
 	}
 
@@ -134,16 +143,23 @@ namespace detection
 
 		int matchedTarget = -1;
 		float matchedError = 180.0f;
-		for (int targetIndex = 1; targetIndex <= MAXPLAYERS; ++targetIndex)
+		const Vector aimForward = AimForward(shot.angles);
+		const int firstTarget = shot.hurtSeen ? shot.victimIndex : 1;
+		const int lastTarget = shot.hurtSeen ? shot.victimIndex : MAXPLAYERS;
+		if (firstTarget < 1 || lastTarget > MAXPLAYERS)
+		{
+			return;
+		}
+		for (int targetIndex = firstTarget; targetIndex <= lastTarget; ++targetIndex)
 		{
 			const auto &target = frame->players[targetIndex];
-			if ((shot.hurtSeen && targetIndex != shot.victimIndex) || targetIndex == player->index || !target.valid || target.teleported
-				|| !AreOpponents(attacker.team, target.team) || (!shot.hurtSeen && !target.alive))
+			if (targetIndex == player->index || !target.valid || target.teleported || !AreOpponents(attacker.team, target.team)
+				|| (!shot.hurtSeen && !target.alive))
 			{
 				continue;
 			}
 			const float distance = (target.origin - shot.eyePosition).Length();
-			const float error = NearestBodyAimError(shot.eyePosition, shot.angles, target.origin);
+			const float error = NearestBodyAimError(shot.eyePosition, aimForward, target.origin);
 			if (!std::isfinite(distance) || distance < minimumDistance || !std::isfinite(error))
 			{
 				continue;

@@ -69,19 +69,14 @@ namespace
 		return {KHook::Action::Ignore};
 	}
 
-	KHook::Return<void> HookPostEvent(IGameEventSystem *, CSplitScreenSlot, bool, int, const uint64 *, INetworkMessageInternal *event,
+	KHook::Return<void> HookPostEvent(IGameEventSystem *, CSplitScreenSlot, bool, int, const uint64 *, NetMessageInfo_t *event,
 									  const CNetMessage *data, unsigned long, NetChannelBufType_t)
 	{
 		if (!g_CS2AC.IsLoaded() || !event || !data)
 		{
 			return {KHook::Action::Ignore};
 		}
-		auto *info = event->GetNetMessageInfo();
-		if (!info)
-		{
-			return {KHook::Action::Ignore};
-		}
-		if (info->m_MessageId == GE_FireBulletsId)
+		if (event->GetMessageId() == GE_FireBulletsId)
 		{
 			g_CS2AC.OnFireBullets(*data->ToPB<CMsgTEFireBullets>());
 		}
@@ -246,12 +241,11 @@ namespace
 		disconnectHook(&ISource2GameClients::ClientDisconnect, nullptr, HookClientDisconnect);
 	KHook::Virtual<IGameEventManager2, bool, IGameEvent *, bool> fireEventHook(&IGameEventManager2::FireEvent, HookFireEventBefore,
 																			   HookFireEventAfter);
-	KHook::Virtual<IGameEventSystem, void, CSplitScreenSlot, bool, int, const uint64 *, INetworkMessageInternal *, const CNetMessage *, unsigned long,
+	KHook::Virtual<IGameEventSystem, void, CSplitScreenSlot, bool, int, const uint64 *, NetMessageInfo_t *, const CNetMessage *, unsigned long,
 				   NetChannelBufType_t>
-		postEventHook(
-			static_cast<void (IGameEventSystem::*)(CSplitScreenSlot, bool, int, const uint64 *, INetworkMessageInternal *, const CNetMessage *,
-												   unsigned long, NetChannelBufType_t)>(&IGameEventSystem::PostEventAbstract),
-			HookPostEvent, nullptr);
+		postEventHook(static_cast<void (IGameEventSystem::*)(CSplitScreenSlot, bool, int, const uint64 *, NetMessageInfo_t *, const CNetMessage *,
+															 unsigned long, NetChannelBufType_t)>(&IGameEventSystem::PostEventAbstract),
+					  HookPostEvent, nullptr);
 
 } // namespace
 

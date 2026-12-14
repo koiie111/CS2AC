@@ -44,11 +44,9 @@ namespace
 
 	struct Candidate
 	{
-		QAngle bearing;
 		float error {180.0f};
 		int targetIndex {-1};
 		int bodyPoint {-1};
-		int lagTicks {};
 		bool valid {};
 	};
 
@@ -88,13 +86,19 @@ namespace
 
 		INetChannelInfo *netChannel = interfaces::pEngine->GetPlayerNetInfo(player->GetPlayerSlot());
 		const char *interpolationValue = interfaces::pEngine->GetClientConVarValue(player->GetPlayerSlot(), "cl_interp_ratio");
-		if (!netChannel || !utils::IsNumeric(interpolationValue))
+		if (!netChannel || !interpolationValue || !*interpolationValue)
 		{
 			return estimate;
 		}
 
+		char *end = nullptr;
+		const double interpolation = std::strtod(interpolationValue, &end);
+		if (*end != '\0' || !std::isfinite(interpolation))
+		{
+			return estimate;
+		}
 		const float roundTripSeconds = netChannel->GetEngineLatency();
-		float interpolationTicks = static_cast<float>(std::strtod(interpolationValue, nullptr));
+		float interpolationTicks = static_cast<float>(interpolation);
 		if (!std::isfinite(roundTripSeconds) || roundTripSeconds < 0.0f || roundTripSeconds > 2.0f || !std::isfinite(interpolationTicks)
 			|| interpolationTicks < 0.0f || interpolationTicks > maximumInterpolationTicks)
 		{
@@ -135,7 +139,7 @@ namespace
 	}
 
 	bool MeasureTarget(const detection::AimlockSample &sample, const detection::TrackedPosition &target, int bodyPoint, const Vector &aimForward,
-					   QAngle &bearing, float &error, float &maximumError, float *requiredTargetDisplacement)
+					   QAngle *bearing, float &error, float &maximumError, float *requiredTargetDisplacement)
 	{
 		if (bodyPoint < 0 || bodyPoint >= static_cast<int>(std::size(bodyHeights)))
 		{
@@ -157,14 +161,19 @@ namespace
 		{
 			*requiredTargetDisplacement = static_cast<float>(std::atan2(minimumTargetTravel, targetDistance) * (180.0 / M_PI));
 		}
-		bearing = Bearing(sample.eyePosition, targetPoint);
+		if (bearing)
+		{
+			*bearing = Bearing(sample.eyePosition, targetPoint);
+		}
+		// Finite directions with a finite length also have a finite
+		// bearing. Compute it only when the caller uses its value.
 		return std::isfinite(error) && std::isfinite(maximumError) && (!requiredTargetDisplacement || std::isfinite(*requiredTargetDisplacement))
-			   && detection::IsFinite(bearing);
+			   && (!bearing || detection::IsFinite(*bearing));
 	}
 
 	bool EvaluateTarget(const detection::AimlockSample &sample, const detection::PositionFrame &currentFrame,
 						const detection::PositionFrame &historicalFrame, int observerIndex, int targetIndex, int bodyPoint, const Vector &aimForward,
-						QAngle &bearing, float &error, float &maximumError, float *requiredTargetDisplacement)
+						QAngle *bearing, float &error, float &maximumError, float *requiredTargetDisplacement)
 	{
 		if (observerIndex < 1 || observerIndex > MAXPLAYERS || targetIndex < 1 || targetIndex > MAXPLAYERS || !detection::IsFinite(sample.eyePosition)
 			|| !detection::IsFinite(sample.angles))
@@ -186,7 +195,7 @@ namespace
 	}
 
 	Candidate FindCandidate(const detection::ShotCorrelator *shots, const detection::AimlockSample &sample,
-							const detection::PositionFrame &currentFrame, int observerIndex, const LagEstimate &estimate)
+							const detection::PositionFrame &currentFrame, int observerIndex, const LagEstimate &estimate, const Vector &aimForward)
 	{
 		Candidate best;
 		if (!shots || !estimate.valid || observerIndex < 1 || observerIndex > MAXPLAYERS || !detection::IsFinite(sample.eyePosition)
@@ -200,9 +209,7 @@ namespace
 		{
 			return best;
 		}
-		const Vector aimForward = detection::AimForward(sample.angles);
 		int matchedTarget = -1;
-		bool ambiguous = false;
 		const int firstLag = (std::max)(0, estimate.ticks - lagSearchRadius);
 		const int lastLag = estimate.ticks + lagSearchRadius;
 		for (int lagTicks = firstLag; lagTicks <= lastLag; ++lagTicks)
@@ -228,10 +235,9 @@ namespace
 				}
 				for (int bodyPoint = 0; bodyPoint < static_cast<int>(std::size(bodyHeights)); ++bodyPoint)
 				{
-					QAngle bearing;
 					float error = 180.0f;
 					float maximumError = 0.0f;
-					if (!MeasureTarget(sample, target, bodyPoint, aimForward, bearing, error, maximumError, nullptr) || error > maximumError)
+					if (!MeasureTarget(sample, target, bodyPoint, aimForward, nullptr, error, maximumError, nullptr) || error > maximumError)
 					{
 						continue;
 					}
@@ -242,17 +248,16 @@ namespace
 					}
 					else if (matchedTarget != targetIndex)
 					{
-						ambiguous = true;
+						return {};
 					}
 					if (error < best.error)
 					{
-						best = {bearing, error, targetIndex, bodyPoint, lagTicks, true};
+						best = {error, targetIndex, bodyPoint, true};
 					}
 				}
 			}
 		}
 
-		best.valid = best.valid && !ambiguous;
 		return best;
 	}
 } // namespace
@@ -335,21 +340,22 @@ namespace detection
 
 			const AimlockSample sample = data.pending;
 			data.pending = {};
-			if (sample.serverTick != currentTick || sample.serverTick == data.lastProcessedTick || !shots->FindFrame(sample.serverTick))
+			const auto *frame =
+				sample.serverTick == currentTick && sample.serverTick != data.lastProcessedTick ? shots->FindFrame(currentTick) : nullptr;
+			if (!frame)
 			{
 				AIMLOCK_DEBUG("%s tracking reset because the simulated command and world snapshot did not share one new tick.\n", player->GetName());
 				ClearTrack(data);
 				continue;
 			}
 			data.lastProcessedTick = sample.serverTick;
-			Evaluate(player, data, sample);
+			Evaluate(player, data, sample, *frame);
 		}
 	}
 
-	void AimlockModule::Evaluate(MovementPlayer *player, AimlockPlayerData &data, const AimlockSample &sample)
+	void AimlockModule::Evaluate(MovementPlayer *player, AimlockPlayerData &data, const AimlockSample &sample, const PositionFrame &currentFrame)
 	{
-		const PositionFrame *currentFrame = shots ? shots->FindFrame(sample.serverTick) : nullptr;
-		if (!currentFrame || !IsFinite(sample.angles) || !IsFinite(sample.eyePosition))
+		if (!IsFinite(sample.angles) || !IsFinite(sample.eyePosition))
 		{
 			ClearTrack(data);
 			return;
@@ -371,11 +377,10 @@ namespace detection
 					{
 						continue;
 					}
-					QAngle bearing;
 					float error = 180.0f;
 					float maximumError = 0.0f;
-					if (EvaluateTarget(sample, *currentFrame, *historicalFrame, player->index, data.latchedTarget, data.latchedBodyPoint, aimForward,
-									   bearing, error, maximumError, nullptr)
+					if (EvaluateTarget(sample, currentFrame, *historicalFrame, player->index, data.latchedTarget, data.latchedBodyPoint, aimForward,
+									   nullptr, error, maximumError, nullptr)
 						&& error <= maximumError)
 					{
 						stillLocked = true;
@@ -406,7 +411,7 @@ namespace detection
 		auto startTrack = [&]()
 		{
 			const LagEstimate estimate = EstimateVisualLag(player);
-			const Candidate candidate = FindCandidate(shots, sample, *currentFrame, player->index, estimate);
+			const Candidate candidate = FindCandidate(shots, sample, currentFrame, player->index, estimate, aimForward);
 			if (!candidate.valid)
 			{
 				return;
@@ -428,12 +433,12 @@ namespace detection
 				{
 					continue;
 				}
-				QAngle bearing;
 				float error = 180.0f;
 				float maximumError = 0.0f;
+				QAngle bearing;
 				float requiredTargetDisplacement = 0.0f;
-				if (!EvaluateTarget(sample, *currentFrame, *historicalFrame, player->index, candidate.targetIndex, candidate.bodyPoint, aimForward,
-									bearing, error, maximumError, &requiredTargetDisplacement))
+				if (!EvaluateTarget(sample, currentFrame, *historicalFrame, player->index, candidate.targetIndex, candidate.bodyPoint, aimForward,
+									&bearing, error, maximumError, &requiredTargetDisplacement))
 				{
 					continue;
 				}
@@ -484,8 +489,8 @@ namespace detection
 			float maximumError = 0.0f;
 			const PositionFrame *historicalFrame = shots->FindFrame(sample.serverTick - hypothesis.lagTicks);
 			if (!historicalFrame
-				|| !EvaluateTarget(sample, *currentFrame, *historicalFrame, player->index, data.track.targetIndex, data.track.bodyPoint, aimForward,
-								   bearing, error, maximumError, nullptr))
+				|| !EvaluateTarget(sample, currentFrame, *historicalFrame, player->index, data.track.targetIndex, data.track.bodyPoint, aimForward,
+								   &bearing, error, maximumError, nullptr))
 			{
 				hypothesis.valid = false;
 				continue;

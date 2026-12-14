@@ -135,6 +135,7 @@ public:
 
 	f32 currentMaxFps {};
 	bool cvarMonitorStarted {};
+	std::uint64_t cvarConnectionGeneration {};
 	std::size_t cvarQueryIndex {};
 	f64 cvarCycleInterval {};
 	std::set<std::string> invalidCvarLatches;

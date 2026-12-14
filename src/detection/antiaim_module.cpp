@@ -216,8 +216,7 @@ namespace detection
 			{
 				continue;
 			}
-			if (std::any_of(data.commands.rbegin(), data.commands.rend(),
-							[&](const AntiAimCommand &stored) { return stored.commandNumber == command.cmdNum; }))
+			if (data.commandNumbers.Contains(data.commands, command.cmdNum))
 			{
 				continue;
 			}
@@ -289,6 +288,7 @@ namespace detection
 			}
 
 			data.commands.push_back(captured);
+			data.commandNumbers.Record(command.cmdNum);
 			while (data.commands.size() > commandHistorySize)
 			{
 				data.commands.pop_front();
@@ -558,6 +558,7 @@ namespace detection
 		if (!command || !player->GetController() || !player->GetPlayerPawn() || !player->IsAlive() || player->IsFakeClient() || player->IsCSTV())
 		{
 			data.commands.clear();
+			data.commandNumbers = {};
 			data.pendingShot = -1;
 			data.pendingShotTick = -1;
 			data.lastMismatchEvidenceCommand = -1;

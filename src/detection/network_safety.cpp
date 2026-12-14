@@ -4,6 +4,7 @@
 #include "movement_analysis/player_context.h"
 #include "movement/movement.h"
 #include "sdk/usercmd.h"
+#include "sdk/serversideclient.h"
 #include "utils/interfaces.h"
 
 #include <algorithm>
@@ -109,17 +110,18 @@ namespace detection
 		const auto now = Clock::now();
 		for (u32 index = 1; index <= MAXPLAYERS; ++index)
 		{
-			auto *player = g_pCS2ACPlayerManager->ToPlayer(index);
-			if (!player || !player->IsConnected() || !player->IsInGame() || !IsEligibleHuman(player))
-			{
-				continue;
-			}
-
 			auto &data = playerData[index];
 			if (data.nextSample != Clock::time_point {} && now < data.nextSample)
 			{
 				continue;
 			}
+			auto *player = g_pCS2ACPlayerManager->ToPlayer(index);
+			auto *client = player ? player->GetClient() : nullptr;
+			if (!client || !client->IsConnected() || !client->IsActive() || !player->GetController() || client->IsFakeClient() || client->IsHLTV())
+			{
+				continue;
+			}
+
 			data.nextSample = now + networkSampleInterval;
 			data.samples.push_back(CaptureSample(player, now));
 			while (data.samples.size() > 64)
